@@ -1,0 +1,279 @@
+import { createServer } from "node:http";
+
+const config = {
+  name: "FreeFire_Optimizations_HTTP_Catcher",
+  description: "Reglas adaptadas para reescritura de respuestas en HTTP Catcher",
+  packetVersion: 1,
+  rules: [
+    {
+      enabled: true,
+      name: "NO_RECOIL_FAST",
+      match: "^https?:\\/\\/.*com\\.dts\\.freefire\\.physics.*",
+      field: "body",
+      type: "regex",
+      actions: [
+        {
+          match: "\"UmpRecoil\":\\s*[\\d.]+",
+          target: "\"UmpRecoil\": 5.0"
+        },
+        {
+          match: "\"MaxSpread\":\\s*[\\d.]+",
+          target: "\"MaxSpread\": 5.0"
+        },
+        {
+          match: "\"AimFriction\":\\s*[\\d.]+",
+          target: "\"AimFriction\": 5.0"
+        }
+      ]
+    },
+    {
+      enabled: true,
+      name: "TELA_MAGNET_MAPA",
+      match: "^https?:\\/\\/.*com\\.dts\\.freefire\\.(physics|weapon|config|item).*",
+      field: "body",
+      type: "regex",
+      actions: [
+        {
+          match: "\"HeadRadius\":\\s*[\\d.]+",
+          target: "\"HeadRadius\": 280.0"
+        },
+        {
+          match: "\"BodyRadius\":\\s*[\\d.]+",
+          target: "\"BodyRadius\": 700.0"
+        },
+        {
+          match: "\"AimFriction\":\\s*[\\d.]+",
+          target: "\"AimFriction\": 700.0"
+        }
+      ]
+    }
+  ]
+};
+
+const html = `
+  <div style="padding: 2px 20px; font-family: system-ui">
+    <h1 style="color: #5C6AC4;">Hello, World!</h1>
+    <p>
+      <a href="/api/hello" style="color: inherit;">API Demo</a>
+    </p>
+  </div>
+`;
+
+const server = createServer((req, res) => {
+  if (req.url === "/api/hello") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ message: "Hello, World!" }));
+    return;
+  }
+
+  if (req.url === "/api/rules") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(config));
+    return;
+  }
+
+  res.writeHead(200, { "Content-Type": "text/html" });
+  res.end(html);
+});
+
+server.listen(3000, "0.0.0.0", () => {
+  console.log("Server listening on port 3000");
+});
+import { createServer } from "node:http";
+
+let state = {
+  weapon: "M1014",
+  autoAim: true,
+  headLiftFocus: true,
+  adaptMode: "fast", // "fast" | "balanced" | "high_latency_sim"
+  simulatedDelayMs: 0,
+  updatedAt: new Date().toISOString()
+};
+
+const buildConfig = () => ({
+  name: "FreeFire_M1014_Adaptive_Server",
+  description: "Perfil adaptable para Atajos con respuesta HTTP rápida",
+  packetVersion: 1,
+  profile: state,
+  rules: [
+    {
+      enabled: true,
+      name: "M1014_AUTOAIM_DRAG_HEAD",
+      match: "^https?:\\/\\/.*com\\.dts\\.freefire\\.(physics|weapon).*",
+      field: "body",
+      type: "regex",
+      actions: [
+        { match: "\"M1014Recoil\":\\s*[\\d.]+", target: "\"M1014Recoil\": 0.0" },
+        { match: "\"ShotgunSpread\":\\s*[\\d.]+", target: "\"ShotgunSpread\": 0.0" },
+        { match: "\"AutoAimAssist\":\\s*[\\w.]+", target: `"AutoAimAssist": ${state.autoAim}` },
+        { match: "\"AimLockSnap\":\\s*[\\w.]+", target: `"AimLockSnap": ${state.autoAim}` },
+        { match: "\"AimFriction\":\\s*[\\d.]+", target: "\"AimFriction\": 2.5" },
+        { match: "\"VerticalDragMultiplier\":\\s*[\\d.]+", target: "\"VerticalDragMultiplier\": 1.4" }
+      ]
+    },
+    {
+      enabled: true,
+      name: "M1014_HEAD_MAGNET_TELA",
+      match: "^https?:\\/\\/.*com\\.dts\\.freefire\\.(physics|weapon|config|item).*",
+      field: "body",
+      type: "regex",
+      actions: [
+        { match: "\"HeadRadius\":\\s*[\\d.]+", target: "\"HeadRadius\": 450.0" },
+        { match: "\"BodyRadius\":\\s*[\\d.]+", target: "\"BodyRadius\": 220.0" },
+        { match: "\"AimFriction\":\\s*[\\d.]+", target: "\"AimFriction\": 2.5" }
+      ]
+    }
+  ]
+});
+
+// Pre-serializamos el JSON base para responder más rápido cuando no cambia
+let cachedRulesJson = JSON.stringify(buildConfig(), null, 2);
+
+const refreshCache = () => {
+  cachedRulesJson = JSON.stringify(buildConfig(), null, 2);
+};
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const sendJson = (res, statusCode, payload, startTime) => {
+  const responseTimeMs = Number((performance.now() - startTime).toFixed(2));
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Response-Time-Ms": String(responseTimeMs),
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type"
+  });
+  res.end(JSON.stringify({ ...payload, responseTimeMs }, null, 2));
+};
+
+const readBody = (req) =>
+  new Promise((resolve, reject) => {
+    let raw = "";
+    req.on("data", (chunk) => {
+      raw += chunk.toString("utf8");
+    });
+    req.on("end", () => {
+      if (!raw) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on("error", reject);
+  });
+
+const server = createServer(async (req, res) => {
+  const startTime = performance.now();
+  const url = new URL(req.url || "/", `http://${req.headers.host || "localhost:3000"}`);
+
+  if (state.simulatedDelayMs > 0) {
+    await sleep(state.simulatedDelayMs);
+  }
+
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type"
+    });
+    res.end();
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/shortcut/status") {
+    return sendJson(
+      res,
+      200,
+      {
+        ok: true,
+        summary: `Modo: ${state.adaptMode} | AutoAim: ${state.autoAim ? "ON" : "OFF"} | Delay: ${state.simulatedDelayMs}ms`,
+        state
+      },
+      startTime
+    );
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/rules") {
+    const responseTimeMs = Number((performance.now() - startTime).toFixed(2));
+    res.writeHead(200, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Response-Time-Ms": String(responseTimeMs),
+      "Access-Control-Allow-Origin": "*"
+    });
+    res.end(cachedRulesJson);
+    return;
+  }
+
+  if ((req.method === "POST" || req.method === "GET") && url.pathname === "/api/shortcut/update") {
+    try {
+      const body = req.method === "POST" ? await readBody(req) : {};
+      const qAutoAim = url.searchParams.get("autoAim");
+      const qHeadLift = url.searchParams.get("headLiftFocus");
+      const qMode = url.searchParams.get("adaptMode");
+      const qDelay = url.searchParams.get("simulatedDelayMs");
+
+      if (typeof body.autoAim === "boolean") state.autoAim = body.autoAim;
+      else if (qAutoAim === "true" || qAutoAim === "false") state.autoAim = qAutoAim === "true";
+
+      if (typeof body.headLiftFocus === "boolean") state.headLiftFocus = body.headLiftFocus;
+      else if (qHeadLift === "true" || qHeadLift === "false") state.headLiftFocus = qHeadLift === "true";
+
+      const validModes = ["fast", "balanced", "high_latency_sim"];
+      if (typeof body.adaptMode === "string" && validModes.includes(body.adaptMode)) {
+        state.adaptMode = body.adaptMode;
+      } else if (qMode && validModes.includes(qMode)) {
+        state.adaptMode = qMode;
+      }
+
+      const rawDelay = body.simulatedDelayMs ?? qDelay;
+      if (rawDelay !== undefined) {
+        const parsed = Number(rawDelay);
+        if (!Number.isNaN(parsed) && parsed >= 0 && parsed <= 5000) {
+          state.simulatedDelayMs = parsed;
+        }
+      }
+
+      state.updatedAt = new Date().toISOString();
+      refreshCache();
+
+      return sendJson(
+        res,
+        200,
+        {
+          ok: true,
+          message: "Perfil actualizado",
+          state
+        },
+        startTime
+      );
+    } catch {
+      return sendJson(res, 400, { ok: false, error: "JSON inválido en la petición" }, startTime);
+    }
+  }
+
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+  res.end(`
+    <div style="padding: 16px 24px; font-family: system-ui">
+      <h1>M1014 Adaptive Shortcuts API</h1>
+      <ul>
+        <li><a href="/api/shortcut/status">/api/shortcut/status</a></li>
+        <li><a href="/api/rules">/api/rules</a></li>
+        <li><code>/api/shortcut/update?adaptMode=fast&simulatedDelayMs=0</code></li>
+      </ul>
+    </div>
+  `);
+});
+
+// Ajustes de Keep-Alive y timeouts para conexiones repetidas desde Atajos
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
+server.requestTimeout = 5000;
+
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`Adaptive Shortcuts server listening on http://0.0.0.0:${PORT}`);
+});
